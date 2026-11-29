@@ -7,12 +7,12 @@
 ```text
 api-monitor/
 ├── .github/workflows/      CI, CD 정의
-├── backend/                Spring Boot 애플리케이션
+├── backend/                Spring Boot 애플리케이션, 운영 이미지용 Dockerfile
 ├── frontend/               React 애플리케이션
 ├── infra/                  실행 환경 설정
 │   ├── docker-compose.dev.yml   개발용 MariaDB, Redis, 관측성 도구, 부하 테스트 도구
-│   ├── docker-compose.yml       운영용 전체 구성
-│   ├── caddy/                   HTTPS, 정적 파일, API 전달
+│   ├── docker-compose.yml       운영용 전체 구성 (Caddy, 앱, MariaDB, Redis, 관측성 도구)
+│   ├── caddy/                   Caddyfile(HTTPS, 정적 파일, API 전달, 보안 헤더), React 빌드를 담는 Dockerfile
 │   ├── prometheus/              메트릭 수집 대상
 │   ├── grafana/                 데이터 소스, 대시보드
 │   ├── alloy/                   로그 수집 설정
@@ -113,7 +113,7 @@ backend/src/main/kotlin/com/apimonitor/
 - **SSRF 코드는 `global/ssrf`에 둔다.** `monitor`의 등록 검증과 `check`의 연결 시점 검증이 같은 규칙을 공유해야 한다. 한쪽만 고쳐지는 사고를 막는다.
 - **의존 방향을 지킨다.** `check`는 `monitor`의 저장소를 직접 호출하지 않고 `CheckCommand`만 받는다. 디스패처의 조회도 필요한 컬럼만 값 객체로 읽는다.
 
-테스트는 같은 패키지 구조로 `src/test/kotlin`에 둔다. Flyway 마이그레이션은 `src/main/resources/db/migration`에 둔다.
+테스트는 같은 패키지 구조로 `src/test/kotlin`에 둔다. Flyway 마이그레이션은 `src/main/resources/db/migration`에 둔다. 환경별 설정은 `src/main/resources/application-{local,test,loadtest,prod}.yml`이며, `prod`는 운영 컨테이너에서 쓴다 (아키텍처 8장).
 
 ## 3. Frontend
 

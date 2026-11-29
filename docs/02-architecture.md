@@ -93,10 +93,11 @@ Spring Boot ──JSON 로그──▶ Alloy ──▶ Loki ◀── Grafana
 | 항목 | 결정 | 이유 |
 | --- | --- | --- |
 | 형식 | 파일 로그는 한 줄에 JSON 하나(Spring Boot 내장 `logstash` 형식). 터미널 로그는 기본 형식 유지 | 레벨, 로거, traceId를 필드로 정확히 찾는다. 라이브러리를 추가하지 않는다 |
-| 수집 (개발) | 앱이 `backend/logs/api-monitor.log`에 쓰고, Alloy 컨테이너가 그 폴더를 읽기 전용으로 읽는다 | 개발 중 앱은 컨테이너가 아니라 PC에서 실행된다. 운영은 20단계에서 컨테이너 로그 수집으로 바꾼다 |
+| 수집 (개발) | 앱이 `backend/logs/api-monitor.log`에 쓰고, Alloy 컨테이너가 그 폴더를 읽기 전용으로 읽는다 | 개발 중 앱은 컨테이너가 아니라 PC에서 실행된다 |
+| 수집 (운영) | 앱 컨테이너가 같은 형식의 파일을 공유 볼륨에 쓰고, Alloy가 그 볼륨을 읽기 전용으로 읽는다 (8.1) | 개발과 같은 설정을 쓰고, Alloy에 Docker 소켓 권한을 주지 않는다 |
 | 라벨 | `app`, `level`만 | 라벨은 로그 묶음을 나누는 기준이라 값 종류가 많으면 Loki가 느려진다 |
 | 구조화 메타데이터 | `traceId`, `logger` | 요청마다 값이 달라 라벨 대신 검색 가능한 부가 정보로 넣는다 |
-| 보관 | 개발 7일. 로그 파일은 10MB마다 나누고 7일 보관 | 운영 보관 기간은 20단계에서 정한다 |
+| 보관 | Loki 개발 7일, 운영 14일. 로그 파일은 10MB마다 나누고 7일 보관 | 운영은 검사 원본 보관 기간(14일)과 맞춘다 (8.1) |
 
 **traceId**: 요청이 들어오면 `TraceIdFilter`가 16자리 ID를 만들어 MDC(로그마다 자동으로 붙는 값 저장소)에 넣는다. 보안 필터보다 먼저 실행되므로 그 요청의 모든 로그와 오류 응답(401·403 포함)의 `traceId`가 같다. 클라이언트가 보낸 값은 쓰지 않는다. 주기 작업(검사, 알림 발송)의 로그에는 traceId가 없고 모니터 ID로 찾는다.
 
@@ -444,7 +445,7 @@ Redis는 16단계 뒤 부하 테스트 결과를 기준으로 해결할 문제�
 
 - 한 요청에는 규칙 하나만 적용한다. 위 표에서 먼저 맞는 규칙을 쓴다.
 - **데모 계정은 IP로 센다.** 데모 방문자는 모두 같은 회원 하나를 쓰므로, 회원 기준이면 한 사람의 남용이 다른 방문자까지 막는다.
-- **IP는 `request.remoteAddr`로 읽고 클라이언트가 보낸 `X-Forwarded-For`는 믿지 않는다.** 위조로 제한을 피할 수 있기 때문이다. 운영에서 Caddy가 넘겨 주는 실제 IP를 읽는 설정은 20단계에서 Caddy와 함께 한다.
+- **IP는 `request.remoteAddr`로 읽고 클라이언트가 보낸 `X-Forwarded-For`는 믿지 않는다.** 위조로 제한을 피할 수 있기 때문이다. 운영에서는 Caddy가 넘겨 준 실제 IP가 `remoteAddr`가 되도록 Tomcat이 내부망에서 온 헤더만 반영한다 (8.1).
 - **세는 방식은 고정 창(fixed window)이다.** 키 `rl:{규칙}:{대상}:{분 번호}`를 `INCR`로 올리고, 첫 요청이면 60초 뒤 사라지게 `EXPIRE`를 건다. 두 명령은 Lua 스크립트 하나로 실행해 만료 없이 남는 키가 생기지 않게 한다. 분 경계에서 잠깐 한도의 2배까지 허용될 수 있지만, 남용 방지가 목적이라 받아들인다.
 - **거절 응답**은 공통 오류 형식(traceId 포함)에 `Retry-After` 헤더(다음 분까지 남은 초)를 붙인다.
 - **Redis 장애 시에는 요청을 통과시킨다(fail-open).** 요청 제한은 보조 장치라 그것 때문에 서비스가 멈추면 안 된다. 명령 응답 대기는 200ms로 짧게 두고, 실패하면 경고 로그와 `apimonitor.ratelimit.errors` 메트릭을 남긴다.
@@ -468,3 +469,53 @@ Kafka를 도입하면 위 구조의 `CheckExecutor` 구현체를 교체하고, O
 
 전체 흐름(등록 → 실패 3회 → 장애 알림 → 성공 2회 → 복구 알림)은 `CheckFlowScenarioTest`가 디스패처, 실제 HTTP 검사, 결과 처리, 알림 발송기를 모두 연결해 확인한다 (19단계).
 
+
+## 8. 배포 구성 (20단계)
+
+서버 1대에서 `infra/docker-compose.yml` 하나로 전체를 띄운다. 이미지는 저장소의 Dockerfile로 만들고, 서버에 올리는 방법(CD)은 21단계에서 정한다.
+
+```
+인터넷 ─443/80─▶ Caddy ──/api, /oauth2, /login──▶ app:8080 ──▶ MariaDB, Redis
+                  └── 그 밖의 주소: React 정적 파일 (없는 경로는 index.html)
+
+내부 네트워크 전용: app:8081(Actuator) ◀── Prometheus ◀── Grafana ──▶ Loki ◀── Alloy ◀── 앱 로그 파일(공유 볼륨)
+```
+
+| 서비스 | 이미지 | 외부 포트 | 메모리 한도 | 데이터 |
+| --- | --- | --- | --- | --- |
+| caddy | `infra/caddy/Dockerfile` (React 빌드 결과 + Caddyfile) | 80, 443 | 128MB | 인증서 볼륨 |
+| app | `backend/Dockerfile` (JDK로 빌드, JRE로 실행) | 없음 | 768MB | 로그 볼륨 |
+| mariadb | 공식 이미지 | 없음 | 512MB | DB 볼륨 |
+| redis | 공식 이미지 | 없음 | 128MB | 없음 (요청 횟수는 1분이면 사라진다) |
+| prometheus, grafana, loki, alloy | 공식 이미지 | 없음 (Grafana만 서버의 127.0.0.1) | 각 256MB 이하 | 각자 볼륨 |
+
+메모리 한도는 4GB 서버 기준이다(합계 약 2.5GB). 서버를 정하는 21단계에서 크기가 다르면 관측 도구의 한도부터 조정한다. 앱의 JVM 힙은 컨테이너 한도의 75%로 맞춘다.
+
+**외부에 여는 포트는 Caddy의 80, 443뿐이다.** DB, Redis, Actuator(8081), Prometheus, Loki는 Docker 내부 네트워크에서만 접근한다. Caddyfile에서도 `/actuator`를 막아, 앱 포트로 Actuator가 열리는 설정 실수가 생겨도 외부에 노출되지 않게 한다.
+
+### 8.1 결정 사항
+
+| 항목 | 결정 | 이유 |
+| --- | --- | --- |
+| 도메인 | 환경 변수 `SITE_DOMAIN`. 개발 PC 확인은 `localhost` | Caddy가 실제 도메인이면 공인 인증서를, `localhost`면 자체 인증서를 자동으로 만든다. 같은 설정으로 PC에서 운영 구성을 확인한다 |
+| 화면과 API | 같은 도메인. `/api`, `/oauth2`, `/login`만 앱으로 전달 | 개발의 Vite 프록시와 같은 구조라 CORS 설정이 필요 없고 Refresh Token 쿠키가 그대로 동작한다 |
+| 실제 접속 IP | 앱은 `server.forward-headers-strategy: native`. Tomcat이 내부망(Docker 네트워크)에서 온 `X-Forwarded-*`만 믿는다 | 요청 제한(6.1)이 Caddy의 IP가 아닌 사용자 IP로 센다. Caddy는 클라이언트가 보낸 `X-Forwarded-For`를 덮어쓰므로 위조할 수 없다. GitHub 로그인 콜백 주소도 `https://도메인`으로 만들어진다 |
+| 보안 헤더 | Caddy가 HSTS, `X-Content-Type-Options`, `X-Frame-Options: DENY`, 기본 CSP를 붙인다 | 정적 파일과 API 응답에 한곳에서 적용한다 |
+| 로그 수집 | 앱이 JSON 로그 파일을 공유 볼륨에 쓰고 Alloy가 읽는다 (개발과 같은 방식). 터미널 로그는 `docker logs`로 본다 | 개발에서 검증한 설정을 그대로 쓴다. Docker 소켓은 서버 전체를 조종할 수 있는 권한이라 Alloy에 열어 주지 않는다 |
+| 로그 보관 | Loki 14일. 앱 로그 파일은 10MB마다 나누고 7일 | 검사 원본 보관 기간(14일)과 맞춘다 |
+| Grafana | 인터넷에 열지 않는다. 서버의 127.0.0.1에만 열고 SSH 터널로 본다. 익명 보기를 끄고 관리자 로그인만 허용 | 로그 패널에 오류 내용이 보인다. 포트폴리오에는 대시보드 스크린샷을 쓴다 |
+| Swagger UI | 운영에서도 연다 | API 명세는 저장소에 이미 공개되어 있고, 호출에는 토큰이 필요하다. 보는 사람이 API를 바로 확인할 수 있다 |
+| Redis | 비밀번호(`REDIS_PASSWORD`)를 건다. 디스크에 저장하지 않는다 | 내부망이라도 기본 보호를 둔다. 요청 횟수는 잃어도 되는 값이다 |
+| 비밀 값 | 서버의 `.env` 파일로 넣는다. 저장소에는 `.env.example`만 둔다 | DB·Redis·Grafana 비밀번호, `JWT_SECRET`, `CRYPTO_SECRET`, GitHub OAuth 값 |
+| 시작 순서 | MariaDB와 Redis가 healthy가 된 뒤 앱을 켜고, 앱이 healthy가 된 뒤 Caddy를 켠다. 모든 서비스는 `restart: unless-stopped` | 서버 재부팅 뒤에도 순서대로 다시 뜬다 |
+| 종료 | 앱은 `server.shutdown: graceful` | 처리 중인 요청을 마치고 끈다. 실행 중이던 검사는 버려도 다음 검사 시각에 이어진다(7장) |
+
+### 8.2 확인 방법
+
+PC에서 `SITE_DOMAIN=localhost`로 운영 구성을 띄워 아래를 확인한다.
+
+- 모든 컨테이너가 healthy가 되고, `https://localhost`에서 데모 로그인부터 대시보드까지 동작한다.
+- `X-Forwarded-For`를 위조해도 요청 제한이 실제 접속 IP로 센다. GitHub 로그인 시작 주소의 콜백이 `https://localhost/login/oauth2/code/github`다.
+- 외부에서 `/actuator`, DB, Redis에 접근할 수 없다.
+- Prometheus가 앱 메트릭을 모으고 Loki에 앱 로그가 들어온다.
+- 앱 컨테이너를 다시 시작해도 데이터가 남고 검사가 이어진다.
