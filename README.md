@@ -22,7 +22,7 @@
 | 문서 | 내용 |
 | --- | --- |
 | [요구사항](docs/01-requirements.md) | 기능·비기능 요구사항, MVP 범위, 결정 사항 |
-| [아키텍처](docs/02-architecture.md) | 구성도, 검사·장애·알림 흐름 |
+| [아키텍처](docs/02-architecture.md) | 구성도, 검사·장애·알림 흐름, 요청 제한, 운영 예외 처리, 배포 구성 |
 | [ERD](docs/03-erd.md) | 테이블 설계와 보관 전략 |
 | [디렉터리 구조](docs/04-structure.md) | 패키지와 폴더 구성 |
 | [API 명세](docs/05-api-spec.md) | 엔드포인트, 응답 형식, 에러 코드 |
