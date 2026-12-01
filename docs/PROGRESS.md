@@ -184,4 +184,5 @@
 ### 20단계: 전체 Docker Compose 구성 (진행 중)
 
 - 2026-11-29: 배포 구성 설계를 확정했다 (`docs/02-architecture.md` 8장). 외부 포트는 Caddy의 80·443만 열고, 화면과 API를 같은 도메인으로 묶는다. 앱은 Tomcat이 내부망에서 온 `X-Forwarded-*`만 믿어 요청 제한이 실제 접속 IP로 센다. 운영 로그는 개발과 같이 공유 볼륨의 JSON 파일을 Alloy가 읽는다(Docker 소켓 권한을 주지 않는다). Grafana는 인터넷에 열지 않고 SSH 터널로 보며, Swagger UI는 운영에서도 연다. 서비스별 메모리 한도는 4GB 서버 기준(합계 약 2.5GB)이다.
-- 남은 일: Dockerfile, Caddyfile, 운영 Compose, `application-prod.yml`, `.env.example` 구현과 PC에서 `https://localhost`로 확인.
+- 2026-12-01: 설계 문서에서 Caddy가 앱으로 넘기는 주소를 `/login`에서 `/login/oauth2`로 좁히고 Swagger 경로를 더했다. Spring Security가 `/login`에 자동으로 만드는 기본 로그인 화면을 외부에 열지 않기 위해서다. 운영 설정 `application-prod.yml`(DB·Redis는 Compose 서비스 이름, Redis 비밀번호, `forward-headers-strategy: native`, graceful 종료, 공유 볼륨 JSON 로그)을 만들었다. `ForwardedClientIpTest`가 실제 서버를 띄워, 내부망 프록시가 넘긴 `X-Forwarded-For`의 IP로 요청 제한을 세고 앞에 붙인 위조 값은 무시하는 것을 확인한다.
+- 남은 일: Dockerfile, Caddyfile, 운영 Compose, `.env.example` 구현과 PC에서 `https://localhost`로 확인.

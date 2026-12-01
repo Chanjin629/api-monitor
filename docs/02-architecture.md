@@ -35,7 +35,7 @@ flowchart LR
 
     User -->|HTTPS| Caddy
     User -->|로그인 승인| GitHub
-    Caddy -->|"/api, /oauth2, /login"| Api
+    Caddy -->|"/api, /oauth2, /login/oauth2"| Api
     Api -->|사용자 정보 조회| GitHub
     Api --> DB
     Api -->|요청 수 세기| Redis
@@ -475,7 +475,7 @@ Kafka를 도입하면 위 구조의 `CheckExecutor` 구현체를 교체하고, O
 서버 1대에서 `infra/docker-compose.yml` 하나로 전체를 띄운다. 이미지는 저장소의 Dockerfile로 만들고, 서버에 올리는 방법(CD)은 21단계에서 정한다.
 
 ```
-인터넷 ─443/80─▶ Caddy ──/api, /oauth2, /login──▶ app:8080 ──▶ MariaDB, Redis
+인터넷 ─443/80─▶ Caddy ──/api, /oauth2, /login/oauth2, Swagger──▶ app:8080 ──▶ MariaDB, Redis
                   └── 그 밖의 주소: React 정적 파일 (없는 경로는 index.html)
 
 내부 네트워크 전용: app:8081(Actuator) ◀── Prometheus ◀── Grafana ──▶ Loki ◀── Alloy ◀── 앱 로그 파일(공유 볼륨)
@@ -498,7 +498,7 @@ Kafka를 도입하면 위 구조의 `CheckExecutor` 구현체를 교체하고, O
 | 항목 | 결정 | 이유 |
 | --- | --- | --- |
 | 도메인 | 환경 변수 `SITE_DOMAIN`. 개발 PC 확인은 `localhost` | Caddy가 실제 도메인이면 공인 인증서를, `localhost`면 자체 인증서를 자동으로 만든다. 같은 설정으로 PC에서 운영 구성을 확인한다 |
-| 화면과 API | 같은 도메인. `/api`, `/oauth2`, `/login`만 앱으로 전달 | 개발의 Vite 프록시와 같은 구조라 CORS 설정이 필요 없고 Refresh Token 쿠키가 그대로 동작한다 |
+| 화면과 API | 같은 도메인. `/api`, `/oauth2`, `/login/oauth2`와 Swagger(`/swagger-ui`, `/v3/api-docs`)만 앱으로 전달 | 개발의 Vite 프록시와 같은 구조라 CORS 설정이 필요 없고 Refresh Token 쿠키가 그대로 동작한다. `/login` 전체가 아니라 `/login/oauth2`만 넘기는 것은 Spring Security가 `/login`에 자동으로 만드는 기본 로그인 화면을 외부에 열지 않기 위해서다 |
 | 실제 접속 IP | 앱은 `server.forward-headers-strategy: native`. Tomcat이 내부망(Docker 네트워크)에서 온 `X-Forwarded-*`만 믿는다 | 요청 제한(6.1)이 Caddy의 IP가 아닌 사용자 IP로 센다. Caddy는 클라이언트가 보낸 `X-Forwarded-For`를 덮어쓰므로 위조할 수 없다. GitHub 로그인 콜백 주소도 `https://도메인`으로 만들어진다 |
 | 보안 헤더 | Caddy가 HSTS, `X-Content-Type-Options`, `X-Frame-Options: DENY`, 기본 CSP를 붙인다 | 정적 파일과 API 응답에 한곳에서 적용한다 |
 | 로그 수집 | 앱이 JSON 로그 파일을 공유 볼륨에 쓰고 Alloy가 읽는다 (개발과 같은 방식). 터미널 로그는 `docker logs`로 본다 | 개발에서 검증한 설정을 그대로 쓴다. Docker 소켓은 서버 전체를 조종할 수 있는 권한이라 Alloy에 열어 주지 않는다 |

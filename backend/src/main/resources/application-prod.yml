@@ -1,0 +1,36 @@
+# 운영 설정. infra/docker-compose.yml에서 SPRING_PROFILES_ACTIVE=prod로 실행한다. (docs/02-architecture.md 8장)
+# 비밀 값은 서버의 .env로 넣는다. 기본값을 두지 않아, 값이 빠지면 서버가 시작되지 않는다.
+spring:
+  datasource:
+    # mariadb는 Compose의 서비스 이름이다. DB는 Docker 내부 네트워크에서만 접근한다.
+    url: jdbc:mariadb://mariadb:3306/${DB_NAME}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  data:
+    redis:
+      # redis도 Compose의 서비스 이름이다. 내부망이라도 비밀번호를 건다.
+      host: redis
+      port: 6379
+      password: ${REDIS_PASSWORD}
+  lifecycle:
+    # 종료 신호를 받으면 처리 중인 요청을 최대 20초 기다린다.
+    # Docker의 기본 종료 대기(10초)보다 길므로 Compose에서 stop_grace_period를 30초로 둔다.
+    timeout-per-shutdown-phase: 20s
+
+server:
+  # Caddy가 넘겨 준 X-Forwarded-For·X-Forwarded-Proto를 Tomcat이 읽는다.
+  # Tomcat은 내부망(사설 대역, Docker 네트워크)에서 온 요청의 헤더만 믿으므로, 외부에서 위조한 값은 쓰이지 않는다.
+  # 덕분에 요청 제한은 사용자 IP로 세고, GitHub 로그인 콜백 주소는 https://도메인으로 만들어진다.
+  forward-headers-strategy: native
+  # 처리 중인 요청을 마치고 끈다. 실행 중이던 검사는 버려도 다음 검사 시각에 이어진다(아키텍처 7장).
+  shutdown: graceful
+
+logging:
+  file:
+    # 공유 볼륨에 JSON 로그를 쓰고 Alloy 컨테이너가 읽는다. 터미널 로그는 docker logs로 본다.
+    name: /var/log/api-monitor/api-monitor.log
+  logback:
+    rollingpolicy:
+      # 10MB마다 새 파일로 나누고 7일 지난 파일은 지운다. Loki에는 14일 보관한다.
+      max-file-size: 10MB
+      max-history: 7

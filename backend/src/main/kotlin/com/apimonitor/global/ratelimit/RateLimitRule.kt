@@ -53,8 +53,9 @@ object RateLimitTargets {
     }
 
     /**
-     * 클라이언트가 보낸 X-Forwarded-For는 위조할 수 있으므로 쓰지 않는다.
-     * 운영에서 Caddy가 넘겨 주는 실제 IP는 20단계에서 서버 설정으로 remoteAddr에 반영한다.
+     * 클라이언트가 보낸 X-Forwarded-For는 위조할 수 있으므로 직접 읽지 않고 remoteAddr만 쓴다.
+     * 운영에서는 Tomcat이 내부망의 Caddy가 넘겨 준 실제 접속 IP를 remoteAddr에 넣는다
+     * (application-prod.yml의 forward-headers-strategy, ForwardedClientIpTest).
      */
     private fun byIp(request: HttpServletRequest): String = "ip:${request.remoteAddr}"
 
