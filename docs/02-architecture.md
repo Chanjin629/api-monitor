@@ -472,7 +472,7 @@ Kafka를 도입하면 위 구조의 `CheckExecutor` 구현체를 교체하고, O
 
 ## 8. 배포 구성 (20단계)
 
-서버 1대에서 `infra/docker-compose.yml` 하나로 전체를 띄운다. 이미지는 저장소의 Dockerfile로 만들고, 서버에 올리는 방법(CD)은 21단계에서 정한다.
+서버 1대(AWS EC2)에서 `infra/docker-compose.yml` 하나로 전체를 띄운다. 이미지는 저장소의 Dockerfile로 만들고, 서버에 올리는 방법(CD)은 21단계에서 만든다. 실제 서버는 아직 띄우지 않는다. EC2를 만들면 바로 배포할 수 있도록 그 전 단계까지 준비한다(8.3).
 
 ```
 인터넷 ─443/80─▶ Caddy ──/api, /oauth2, /login/oauth2, Swagger──▶ app:8080 ──▶ MariaDB, Redis
@@ -489,7 +489,7 @@ Kafka를 도입하면 위 구조의 `CheckExecutor` 구현체를 교체하고, O
 | redis | 공식 이미지 | 없음 | 128MB | 없음 (요청 횟수는 1분이면 사라진다) |
 | prometheus, grafana, loki, alloy | 공식 이미지 | 없음 (Grafana만 서버의 127.0.0.1) | 각 256MB 이하 | 각자 볼륨 |
 
-메모리 한도는 4GB 서버 기준이다(합계 약 2.5GB). 서버를 정하는 21단계에서 크기가 다르면 관측 도구의 한도부터 조정한다. 앱의 JVM 힙은 컨테이너 한도의 75%로 맞춘다.
+메모리 한도는 4GB 서버 기준이다(합계 약 2.5GB). EC2는 메모리 4GB인 `t3.medium`을 기준으로 한다. 1GB인 무료 사용 대상 인스턴스로는 부족하다. 더 작은 인스턴스를 쓰면 관측 도구의 한도부터 조정한다. 앱의 JVM 힙은 컨테이너 한도의 75%로 맞춘다.
 
 **외부에 여는 포트는 Caddy의 80, 443뿐이다.** DB, Redis, Actuator(8081), Prometheus, Loki는 Docker 내부 네트워크에서만 접근한다. Caddyfile에서도 `/actuator`를 막아, 앱 포트로 Actuator가 열리는 설정 실수가 생겨도 외부에 노출되지 않게 한다.
 
@@ -519,3 +519,13 @@ PC에서 `SITE_DOMAIN=localhost`로 운영 구성을 띄워 아래를 확인한�
 - 외부에서 `/actuator`, DB, Redis에 접근할 수 없다.
 - Prometheus가 앱 메트릭을 모으고 Loki에 앱 로그가 들어온다.
 - 앱 컨테이너를 다시 시작해도 데이터가 남고 검사가 이어진다.
+
+### 8.3 배포 준비 범위 (2026-12-12 결정)
+
+실제 EC2 서버는 띄우지 않는다. 서버를 만든 뒤 정해진 순서대로 값만 넣으면 바로 배포되도록, 서버 없이 할 수 있는 일은 모두 끝내 둔다.
+
+| 구분 | 내용 | 확인 방법 |
+| --- | --- | --- |
+| 서버 없이 실행해 확인 | 운영 Compose 전체(관측성 포함), 이미지 빌드와 GitHub 이미지 저장소(GHCR) 업로드 | PC의 `https://localhost`, GitHub Actions 실행 결과 |
+| 파일로만 준비 | 서버 배포 Workflow(SSH로 접속해 이미지를 받아 실행), EC2 초기 설정 스크립트, 배포 절차 문서 | 서버를 띄우기 전까지 배포 작업은 꺼 둔다 |
+| 서버를 띄운 뒤 확인 | 실제 사용자 IP 전달, Let's Encrypt 인증서 발급, Refresh Token 쿠키의 Secure 속성, GitHub 로그인 | 배포 절차 문서의 확인 목록 |
