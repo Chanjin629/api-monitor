@@ -25,6 +25,13 @@ server:
   # 처리 중인 요청을 마치고 끈다. 실행 중이던 검사는 버려도 다음 검사 시각에 이어진다(아키텍처 7장).
   shutdown: graceful
 
+springdoc:
+  # 운영에서도 Swagger UI를 연다(아키텍처 8.1). 기본값이 켜짐이지만, 의도한 설정임을 밝혀 시작 시 경고를 없앤다.
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
+
 logging:
   file:
     # 공유 볼륨에 JSON 로그를 쓰고 Alloy 컨테이너가 읽는다. 터미널 로그는 docker logs로 본다.

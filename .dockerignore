@@ -1,0 +1,32 @@
+# 이미지 빌드에 보내지 않을 파일. 빌드 컨텍스트는 저장소 루트다(backend/Dockerfile, infra/caddy/Dockerfile).
+# 비밀 값과 빌드 결과물이 이미지에 들어가지 않게 하고, 빌드에 보내는 양을 줄인다.
+
+# 비밀 값
+.env
+.env.*
+*.pem
+*.key
+
+# 저장소·IDE·문서
+.git
+.github
+.idea
+.vscode
+.claude
+docs
+README.md
+
+# Backend 빌드 결과와 로그
+backend/build
+backend/.gradle
+backend/.kotlin
+backend/logs
+backend/bin
+
+# Frontend 의존성과 빌드 결과 (이미지 안에서 npm ci로 다시 설치한다)
+frontend/node_modules
+frontend/dist
+frontend/coverage
+
+# 개발·부하 테스트용 설정
+infra/k6
