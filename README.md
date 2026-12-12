@@ -85,6 +85,27 @@ docker compose -f infra/docker-compose.dev.yml --profile observability up -d
 - traceId로 찾기: API 오류 응답의 `error.traceId` 값을 대시보드 위쪽 `traceId` 칸에 넣으면 그 요청의 로그만 보입니다.
 - Alloy 수집 상태: http://localhost:12345
 
+## 운영 구성 실행 (Docker Compose)
+
+서버 1대에서 `infra/docker-compose.yml` 하나로 Caddy(HTTPS), 앱, MariaDB, Redis를 띄웁니다. 구성과 결정 이유는 [아키텍처 8장](docs/02-architecture.md)에 있습니다.
+
+```bash
+# 1. .env.example을 .env로 복사하고 "운영 필수" 값을 채운다 (PC에서 확인할 때는 SITE_DOMAIN=localhost)
+# 2. 이미지를 빌드하고 전체 실행. 모든 서비스가 healthy가 될 때까지 기다린다
+docker compose -f infra/docker-compose.yml --env-file .env up -d --build --wait
+
+# 상태, 로그, 종료 (Compose 명령마다 --env-file이 필요하다)
+docker compose -f infra/docker-compose.yml --env-file .env ps
+docker compose -f infra/docker-compose.yml --env-file .env logs -f app
+docker compose -f infra/docker-compose.yml --env-file .env down   # 볼륨(DB, 인증서, 로그)은 남는다
+```
+
+- 외부에 열리는 포트는 Caddy의 80, 443뿐입니다. DB, Redis, Actuator는 Docker 내부 네트워크에서만 접근하고, DB와 Redis가 있는 네트워크는 인터넷으로 나갈 수 없습니다.
+- `https://도메인`에서 화면을 보고, `/api`, `/oauth2`, `/login/oauth2`, Swagger(`/swagger-ui.html`) 요청만 앱으로 전달합니다.
+- 운영의 GitHub OAuth App 콜백 주소는 `https://도메인/login/oauth2/code/github`입니다.
+- `SITE_DOMAIN=localhost`면 Caddy가 자체 인증서를 만들므로 브라우저에 인증서 경고가 나옵니다. 경고를 넘기고 들어가면 됩니다.
+- 앱은 `prod` 프로필로 실행되며 JSON 로그를 `app-logs` 볼륨에 씁니다.
+
 ## 테스트
 
 ```bash
@@ -95,6 +116,6 @@ cd frontend && npm test
 
 Backend 통합 테스트는 Testcontainers로 MariaDB와 Redis 컨테이너를 띄우므로 Docker가 실행 중이어야 합니다.
 
-- Backend 242개, Frontend 28개 (2026-11-26). Backend 라인 커버리지 96.0%, 분기 커버리지 85.1%.
+- Backend 244개, Frontend 28개 (2026-12-01). Backend 라인 커버리지 96.0%, 분기 커버리지 85.1%.
 - 장애 시나리오 테스트(`CheckFlowScenarioTest`)는 가짜 고객 API(WireMock)를 상대로 실제 디스패처·검사·결과 처리·알림 발송을 연결해, 실패 3회 → 장애 알림 → 성공 2회 → 복구 알림을 확인합니다.
 - DB 일시 장애, 서버 재시작, 동시 처리 같은 운영 예외와 그것을 확인하는 테스트는 [아키텍처 7장](docs/02-architecture.md)에 정리했습니다.
