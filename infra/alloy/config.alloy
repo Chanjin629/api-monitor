@@ -1,7 +1,7 @@
-// 개발용 Alloy 설정: PC에서 실행 중인 앱의 JSON 로그 파일을 읽어 Loki로 보낸다.
-// 운영에서는 20단계에서 앱 컨테이너의 로그를 읽도록 바꾼다.
+// Alloy 설정: 앱의 JSON 로그 파일을 읽어 Loki로 보낸다. 개발과 운영이 같은 파일을 쓴다.
 
-// 1. 읽을 파일. backend/logs/가 컨테이너의 /var/log/api-monitor에 읽기 전용으로 연결된다.
+// 1. 읽을 파일. 컨테이너의 /var/log/api-monitor에 읽기 전용으로 연결된다.
+//    개발: PC의 backend/logs/, 운영: 앱 컨테이너와 함께 쓰는 app-logs 볼륨
 local.file_match "app" {
   path_targets = [{
     "__path__" = "/var/log/api-monitor/*.log",
@@ -10,6 +10,7 @@ local.file_match "app" {
 }
 
 // 2. 파일 읽기. Windows 폴더 연결은 변경 알림이 오지 않으므로 주기적으로 확인한다.
+//    운영(Linux 볼륨)에서도 확인 주기가 짧아 비용은 거의 없다.
 loki.source.file "app" {
   targets    = local.file_match.app.targets
   forward_to = [loki.process.app.receiver]

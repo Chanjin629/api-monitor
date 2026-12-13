@@ -514,7 +514,7 @@ Kafka를 도입하면 위 구조의 `CheckExecutor` 구현체를 교체하고, O
 
 PC에서 `SITE_DOMAIN=localhost`로 운영 구성을 띄워 아래를 확인한다.
 
-- 모든 컨테이너가 healthy가 되고, `https://localhost`에서 데모 로그인부터 대시보드까지 동작한다.
+- 모든 컨테이너가 healthy가 되고, `https://localhost`에서 데모 로그인부터 대시보드까지 동작한다. Loki와 Alloy는 이미지에 HTTP 확인 도구가 없어 healthcheck를 두지 않고, 로그가 Loki에 들어오는지로 확인한다.
 - `X-Forwarded-For`를 위조해도 요청 제한이 실제 접속 IP로 센다. GitHub 로그인 시작 주소의 콜백이 `https://localhost/login/oauth2/code/github`다.
 - 외부에서 `/actuator`, DB, Redis에 접근할 수 없다.
 - Prometheus가 앱 메트릭을 모으고 Loki에 앱 로그가 들어온다.

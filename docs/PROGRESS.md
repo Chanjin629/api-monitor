@@ -1,6 +1,6 @@
 # 진행 상황
 
-현재 단계: 20 (전체 Docker Compose 구성)
+현재 단계: 21 (GitHub Actions CD + EC2 배포 준비)
 
 ## 로드맵
 
@@ -36,7 +36,7 @@
 
 ### 마무리
 - [x] 19. 테스트 보강 (통합 테스트, 장애 시나리오)
-- [ ] 20. 전체 Docker Compose 구성 (앱 + 인프라 + 관측성 + Caddy)
+- [x] 20. 전체 Docker Compose 구성 (앱 + 인프라 + 관측성 + Caddy)
 - [ ] 21. GitHub Actions CD + EC2 배포 준비 (실제 서버 없이, 서버를 띄우면 바로 배포할 수 있는 상태까지)
 
 ### 배포 이후
@@ -182,13 +182,24 @@
 - 발견한 문제: 앱 버그는 없었다. 동시 처리 테스트에서 연속 실패 수를 4로 기대했지만, 늦게 반영된 쪽이 "오래된 결과"로 처리되어 3이 되는 경우가 있었다. 설계대로의 동작이라 기대값을 고쳤다. 시나리오 테스트는 앞 시나리오의 모니터가 함께 선점되지 않도록 테스트마다 검사 일정을 비운다.
 - 남은 일: 우리 서버 네트워크 단절 시 거짓 알림 문제는 배포 후 관찰한다(요구사항 3.4). Frontend 화면 테스트는 하지 않았다(React Testing Library 추가가 필요).
 
-### 20단계: 전체 Docker Compose 구성 (진행 중)
+### 20단계: 전체 Docker Compose 구성 (2026-11-29 ~ 2026-12-13)
 
-- 2026-11-29: 배포 구성 설계를 확정했다 (`docs/02-architecture.md` 8장). 외부 포트는 Caddy의 80·443만 열고, 화면과 API를 같은 도메인으로 묶는다. 앱은 Tomcat이 내부망에서 온 `X-Forwarded-*`만 믿어 요청 제한이 실제 접속 IP로 센다. 운영 로그는 개발과 같이 공유 볼륨의 JSON 파일을 Alloy가 읽는다(Docker 소켓 권한을 주지 않는다). Grafana는 인터넷에 열지 않고 SSH 터널로 보며, Swagger UI는 운영에서도 연다. 서비스별 메모리 한도는 4GB 서버 기준(합계 약 2.5GB)이다.
-- 2026-12-01: 설계 문서에서 Caddy가 앱으로 넘기는 주소를 `/login`에서 `/login/oauth2`로 좁히고 Swagger 경로를 더했다. Spring Security가 `/login`에 자동으로 만드는 기본 로그인 화면을 외부에 열지 않기 위해서다. 운영 설정 `application-prod.yml`(DB·Redis는 Compose 서비스 이름, Redis 비밀번호, `forward-headers-strategy: native`, graceful 종료, 공유 볼륨 JSON 로그)을 만들었다. `ForwardedClientIpTest`가 실제 서버를 띄워, 내부망 프록시가 넘긴 `X-Forwarded-For`의 IP로 요청 제한을 세고 앞에 붙인 위조 값은 무시하는 것을 확인한다.
-- 2026-12-12: 앱 이미지(`backend/Dockerfile`, Temurin 21.0.13 JDK로 빌드·JRE로 실행, 전용 사용자, 힙 75%, 관리 포트 healthcheck)와 Caddy 이미지(`infra/caddy/Dockerfile`, Node 24.24로 화면 빌드 + Caddy 2.11.9), `Caddyfile`, 루트 `.dockerignore`를 만들었다. 앱 이미지는 임시 MariaDB·Redis와 `prod` 프로필로 healthy(시작 약 28초, 768MB 한도에서 457MB, 힙 최대 576MB), 공유 로그 폴더에 JSON 로그, graceful 종료를 확인했다. Caddy는 가짜 앱 서버로 주소별 전달, `/actuator` 404, 위조한 `X-Forwarded-For` 교체, 보안 헤더, `/assets/` 장기 캐시와 압축, HTTP→HTTPS 이동을 확인했다. HSTS는 같은 PC의 다른 개발 서버에 영향을 주지 않도록 `localhost`에서는 붙이지 않는다. 운영의 Swagger 활성화를 `application-prod.yml`에 명시했다.
-- 발견한 문제: Alpine에서 `localhost`가 IPv6로 먼저 해석되어 Caddy healthcheck가 실패했다. `127.0.0.1`로 고쳤다. Docker Desktop은 포트를 넘길 때 접속 IP가 Docker 게이트웨이 주소로 보인다. Linux 서버에서 실제 사용자 IP가 보이는지는 배포(21단계) 때 확인한다.
-- 2026-12-12: 운영 Compose(`infra/docker-compose.yml`)에 caddy, app, mariadb, redis를 넣었다. 네트워크를 둘로 나눠 DB·Redis는 인터넷으로 나갈 수 없는 내부 전용 네트워크(`internal: true`)에 두고, 앱만 두 네트워크에 연결했다. 필수 비밀 값이 빠지면 Compose가 시작하지 않는다. Redis 비밀번호는 Compose 파일에 펼치지 않고 컨테이너 환경 변수로 읽으며, 메모리 상한 64MB를 두었다. 모든 서비스의 터미널 로그는 10MB×3개로 제한한다. `.env.example`에 운영 값과 README에 운영 실행 방법을 추가했다.
-- 확인(PC, `SITE_DOMAIN=localhost`): 4개 서비스 healthy(첫 빌드 포함 115초), 외부 포트는 80·443뿐, 메모리 app 421MB·mariadb 142MB·caddy 18MB·redis 8MB. 데모 로그인부터 대시보드 요약 API까지 동작, GitHub 로그인 콜백이 `https://localhost/login/oauth2/code/github`, `X-Forwarded-For`를 매번 바꿔도 실제 접속 IP로 세어 429, `/actuator` 404, PC에서 3306·6379·8080·8081 연결 불가. 확인용 모니터(api.github.com)가 실제로 검사되고 앱 재시작 뒤에도 이어졌으며, 컨테이너를 지우고 다시 만들어도 DB와 로그 볼륨이 남았다. 내부 네트워크의 Redis 컨테이너는 외부 주소를 찾지 못했다(인터넷 차단).
-- 확인하지 못한 것: 브라우저 화면. 앱 안 브라우저가 Caddy의 자체 인증서를 믿지 않아 열리지 않았다(인증서 신뢰 등록은 하지 않았다). 화면 파일 응답과 API는 위에서 확인했다. 데모 로그인은 Refresh Token 쿠키를 만들지 않아 운영 쿠키의 Secure 속성은 GitHub 로그인이 되는 배포 후에 확인한다.
-- 남은 일: 관측성 서비스(Prometheus, Grafana, Loki, Alloy) 추가와 확인.
+- 요약: 서버 1대에서 `infra/docker-compose.yml` 하나로 8개 서비스(caddy, app, mariadb, redis, prometheus, loki, alloy, grafana)를 띄우는 운영 구성을 만들었다. 설계는 `docs/02-architecture.md` 8장이다.
+  - 앱 이미지: Temurin 21.0.13 JDK로 빌드하고 JRE로 실행. 전용 사용자, 힙은 컨테이너 한도의 75%, 관리 포트 healthcheck.
+  - Caddy 이미지: Node 24.24로 화면을 빌드해 Caddy 2.11.9에 담는다. `/api`, `/oauth2`, `/login/oauth2`, Swagger만 앱으로 넘기고 `/actuator`를 막는다. 보안 헤더(HSTS는 `localhost` 제외), `/assets/` 장기 캐시와 압축.
+  - 운영 설정 `application-prod.yml`: `forward-headers-strategy: native`로 Caddy가 넘긴 실제 접속 IP를 쓰고, graceful 종료, 공유 볼륨 JSON 로그.
+  - 네트워크: 외부 포트는 Caddy의 80·443뿐. DB·Redis·Prometheus·Loki·Alloy는 인터넷이 막힌 내부 전용 네트워크에 두고, 앱과 Grafana만 두 네트워크에 연결했다. Grafana는 PC(서버)의 127.0.0.1:3000에만 열고 익명 보기를 껐다.
+  - 운영 보호 장치: 필수 비밀 값이 빠지면 Compose가 시작하지 않는다. 서비스별 메모리 한도(합계 약 2.5GB), 터미널 로그 10MB×3개, Redis 메모리 상한 64MB, Prometheus 디스크 1GB, Loki 14일 보관. Alloy는 읽은 위치를 볼륨에 저장해 다시 만들어도 로그를 중복으로 보내지 않는다.
+  - 설계 변경: Caddy가 앱으로 넘기는 주소를 `/login`에서 `/login/oauth2`로 좁혔다. Spring Security의 기본 로그인 화면을 외부에 열지 않기 위해서다.
+- 주요 변경 파일: `backend/Dockerfile`, `backend/src/main/resources/application-prod.yml`, `global/ratelimit/RateLimitRule.kt`(주석), `ForwardedClientIpTest.kt`(새 파일), `infra/docker-compose.yml`, `infra/caddy/{Dockerfile,Caddyfile}`, `infra/prometheus/prometheus.prod.yml`, `infra/loki/loki-config{,.prod}.yml`, `infra/alloy/config.alloy`(주석), `.dockerignore`, `.env.example`, `docs/02-architecture.md`, `README.md`
+- 테스트 결과: Backend 244개 통과(실제 접속 IP 2 추가: 내부망 프록시가 넘긴 `X-Forwarded-For`의 IP로 세고, 앞에 붙인 위조 값은 무시). PC에서 `SITE_DOMAIN=localhost`로 전체를 띄워 확인했다.
+  - 서비스: healthcheck가 있는 6개 healthy, Loki·Alloy는 실행 중(이미지에 HTTP 확인 도구가 없어 healthcheck 없이 로그 수집으로 확인). 메모리 app 478MB, alloy 175MB, grafana 167MB, mariadb 138MB, loki 42MB, prometheus 30MB, caddy 17MB, redis 7MB.
+  - 동작: 데모 로그인부터 대시보드 요약 API, GitHub 로그인 콜백 `https://localhost/login/oauth2/code/github`, `X-Forwarded-For`를 매번 바꿔도 같은 IP로 세어 429, `/actuator` 404, PC에서 3306·6379·8080·8081 연결 불가, DB·Redis 네트워크의 인터넷 차단.
+  - 지속성: 확인용 모니터(api.github.com)가 실제로 검사되고 앱 재시작 뒤에도 이어졌다. 컨테이너를 지우고 다시 만들어도 DB와 로그 볼륨이 남았다.
+  - 관측성: Prometheus 수집 대상 `app:8081` up, Loki 라벨 `app`·`level`과 traceId로 그 요청의 로그 검색, Grafana 익명 접근 401·관리자 로그인 시 데이터 소스 2개와 "API Monitor 서버" 대시보드 자동 등록.
+- 발견한 문제:
+  - Alpine에서 `localhost`가 IPv6로 먼저 해석되어 Caddy healthcheck가 실패했다. `127.0.0.1`로 고쳤다.
+  - Grafana는 첫 시작에 내부 DB를 만드느라 약 83초가 걸려 `unhealthy`가 됐다. healthcheck 시작 유예를 120초로 두었다.
+  - Docker Desktop은 포트를 넘길 때 접속 IP가 Docker 게이트웨이 주소로 보인다. Linux 서버에서 실제 사용자 IP가 보이는지는 서버를 띄운 뒤 확인한다.
+- 확인하지 못한 것: 브라우저 화면(앱 안 브라우저가 Caddy의 자체 인증서를 믿지 않아 열리지 않았고, 인증서 신뢰 등록은 하지 않았다. 화면 파일 응답과 API는 확인했다). Refresh Token 쿠키의 Secure 속성, Let's Encrypt 인증서 발급은 서버를 띄운 뒤 확인한다(아키텍처 8.3).
+- 남은 일: Alloy가 256MB 한도의 약 70%를 쓴다. 서버에서 오래 돌렸을 때 늘어나는지 관찰한다.

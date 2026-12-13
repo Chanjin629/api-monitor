@@ -58,7 +58,7 @@ services:
       GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?GITHUB_CLIENT_ID를 지정한다}
       GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?GITHUB_CLIENT_SECRET을 지정한다}
     volumes:
-      # JSON 로그 파일. 관측성 단계에서 Alloy가 같은 볼륨을 읽기 전용으로 읽는다.
+      # JSON 로그 파일. Alloy가 같은 볼륨을 읽기 전용으로 읽는다.
       - app-logs:/var/log/api-monitor
     # edge: Caddy가 접근하고, 앱이 고객 API·GitHub·Discord를 호출하는 인터넷 연결
     # internal: DB, Redis
@@ -123,6 +123,113 @@ services:
           memory: 128M
     logging: *logging
 
+  # ---------- 관측성: 우리 서버 자체의 메트릭과 로그 (고객 API 검사 이력은 MariaDB) ----------
+
+  # 앱의 관리 포트(app:8081)에서 15초마다 메트릭을 모은다.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+      # 기간과 별개로 디스크를 1GB까지만 쓴다. 넘으면 오래된 데이터부터 지운다.
+      - --storage.tsdb.retention.size=1GB
+    volumes:
+      - ./prometheus/prometheus.prod.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    logging: *logging
+
+  # 로그 저장과 검색. 이미지에 셸이 없어 healthcheck를 두지 않는다. 로그가 들어오는지는 Grafana에서 확인한다.
+  loki:
+    image: grafana/loki:3.7.10
+    restart: unless-stopped
+    command:
+      - -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./loki/loki-config.prod.yml:/etc/loki/loki-config.yml:ro
+      - loki-data:/loki
+    networks: [internal]
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    logging: *logging
+
+  # 앱이 app-logs 볼륨에 쓰는 JSON 로그를 읽기 전용으로 읽어 Loki로 보낸다.
+  # Docker 소켓은 서버 전체를 조종할 수 있는 권한이라 연결하지 않는다(아키텍처 8.1).
+  alloy:
+    image: grafana/alloy:v1.22.0
+    restart: unless-stopped
+    depends_on:
+      - loki
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --storage.path=/var/lib/alloy/data
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - app-logs:/var/log/api-monitor:ro
+      # 파일을 어디까지 읽었는지 저장한다. 컨테이너를 새로 만들어도 로그를 처음부터 다시 보내지 않는다.
+      - alloy-data:/var/lib/alloy/data
+    networks: [internal]
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    logging: *logging
+
+  # 대시보드. 인터넷에 열지 않고 서버의 127.0.0.1:3000에만 연다. 접속은 SSH 터널로 한다.
+  #   ssh -L 3000:127.0.0.1:3000 사용자@서버  →  브라우저에서 http://localhost:3000
+  grafana:
+    image: grafana/grafana:13.3.1
+    restart: unless-stopped
+    depends_on:
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_started
+    environment:
+      # 로그 패널에 오류 내용이 보이므로 익명 보기를 끄고 관리자 로그인만 허용한다.
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD를 지정한다}
+      # 사용 통계와 새 버전 확인 요청을 외부로 보내지 않는다.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/api-monitor.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:3000:3000"
+    # internal: Prometheus, Loki / edge: 포트를 열려면 내부 전용이 아닌 네트워크가 필요하다
+    networks: [internal, edge]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      # 첫 시작 때 내부 DB를 만드느라 1분 넘게 걸린다(PC에서 약 83초). 그동안의 실패는 세지 않는다.
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    logging: *logging
+
 networks:
   edge:
   # 인터넷으로 나가는 길이 없는 내부 전용 네트워크. DB와 Redis는 앱하고만 통신한다.
@@ -134,3 +241,7 @@ volumes:
   caddy-config:
   app-logs:
   mariadb-data:
+  prometheus-data:
+  loki-data:
+  alloy-data:
+  grafana-data:

@@ -87,7 +87,7 @@ docker compose -f infra/docker-compose.dev.yml --profile observability up -d
 
 ## 운영 구성 실행 (Docker Compose)
 
-서버 1대에서 `infra/docker-compose.yml` 하나로 Caddy(HTTPS), 앱, MariaDB, Redis를 띄웁니다. 구성과 결정 이유는 [아키텍처 8장](docs/02-architecture.md)에 있습니다.
+서버 1대에서 `infra/docker-compose.yml` 하나로 Caddy(HTTPS), 앱, MariaDB, Redis와 관측 도구(Prometheus, Grafana, Loki, Alloy)를 띄웁니다. 구성과 결정 이유는 [아키텍처 8장](docs/02-architecture.md)에 있습니다.
 
 ```bash
 # 1. .env.example을 .env로 복사하고 "운영 필수" 값을 채운다 (PC에서 확인할 때는 SITE_DOMAIN=localhost)
@@ -104,7 +104,12 @@ docker compose -f infra/docker-compose.yml --env-file .env down   # 볼륨(DB, �
 - `https://도메인`에서 화면을 보고, `/api`, `/oauth2`, `/login/oauth2`, Swagger(`/swagger-ui.html`) 요청만 앱으로 전달합니다.
 - 운영의 GitHub OAuth App 콜백 주소는 `https://도메인/login/oauth2/code/github`입니다.
 - `SITE_DOMAIN=localhost`면 Caddy가 자체 인증서를 만들므로 브라우저에 인증서 경고가 나옵니다. 경고를 넘기고 들어가면 됩니다.
-- 앱은 `prod` 프로필로 실행되며 JSON 로그를 `app-logs` 볼륨에 씁니다.
+- 앱은 `prod` 프로필로 실행되며 JSON 로그를 `app-logs` 볼륨에 씁니다. Alloy가 이 볼륨을 읽어 Loki로 보내고, Loki는 14일 보관합니다.
+- Grafana는 인터넷에 열지 않고 서버의 `127.0.0.1:3000`에만 엽니다. 익명 보기가 꺼져 있어 `admin`과 `GRAFANA_ADMIN_PASSWORD`로 로그인합니다. 서버에서는 SSH 터널로 접속합니다.
+
+```bash
+ssh -L 3000:127.0.0.1:3000 사용자@서버주소   # 그다음 브라우저에서 http://localhost:3000
+```
 
 ## 테스트
 
