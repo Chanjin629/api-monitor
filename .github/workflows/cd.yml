@@ -37,6 +37,8 @@ jobs:
       # GHCR에 이미지를 올리는 권한. 이 작업에만 준다.
       packages: write
     strategy:
+      # 한쪽이 실패해도 다른 이미지는 끝까지 올린다. 배포 작업은 둘 다 성공해야 실행된다.
+      fail-fast: false
       matrix:
         include:
           - image: api-monitor-app
@@ -65,8 +67,17 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker push "$IMAGE:$COMMIT_SHA"
-          docker push "$IMAGE:latest"
+          # GHCR이 일시적으로 거절할 때가 있어(2026-12-14 첫 실행) 10초 간격으로 3번까지 시도한다.
+          push() {
+            for attempt in 1 2 3; do
+              docker push "$1" && return 0
+              echo "::warning::$1 업로드 실패 ($attempt/3)"
+              sleep 10
+            done
+            return 1
+          }
+          push "$IMAGE:$COMMIT_SHA"
+          push "$IMAGE:latest"
 
   deploy:
     name: Deploy to EC2
