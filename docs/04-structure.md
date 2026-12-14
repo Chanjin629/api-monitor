@@ -17,6 +17,7 @@ api-monitor/
 │   ├── grafana/                 데이터 소스, 대시보드
 │   ├── alloy/                   로그 수집 설정
 │   ├── loki/                    로그 저장 설정
+│   ├── ec2/                     서버 초기 설정(setup.sh), 배포(deploy.sh) 스크립트
 │   └── k6/                      부하 테스트 스크립트, 테스트 데이터 SQL, 가짜 대상 서버 응답
 ├── docs/                   설계 문서, PROGRESS.md
 ├── .env.example            필요한 환경 변수 목록. 실제 값은 넣지 않음

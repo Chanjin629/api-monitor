@@ -28,6 +28,7 @@
 | [API 명세](docs/05-api-spec.md) | 엔드포인트, 응답 형식, 에러 코드 |
 | [화면 설계](docs/06-screens.md) | 화면 구성과 API 연결 |
 | [부하 테스트](docs/07-load-test.md) | k6 측정 방법, 결과, Redis·Kafka 판단 |
+| [배포 절차](docs/08-deploy.md) | EC2 만들기부터 첫 배포, 자동 배포, 되돌리기, 백업 |
 
 ## 로컬 실행
 
@@ -110,6 +111,13 @@ docker compose -f infra/docker-compose.yml --env-file .env down   # 볼륨(DB, �
 ```bash
 ssh -L 3000:127.0.0.1:3000 사용자@서버주소   # 그다음 브라우저에서 http://localhost:3000
 ```
+
+## 배포 (GitHub Actions, AWS EC2)
+
+- `main`에 푸시해 CI가 통과하면 [CD](.github/workflows/cd.yml)가 앱과 Caddy 이미지를 빌드해 GHCR(GitHub 이미지 저장소)에 올립니다. 태그는 커밋 번호입니다.
+- 저장소 변수 `DEPLOY_ENABLED`가 `true`면 이어서 EC2에 SSH로 접속해 그 커밋을 배포합니다. 배포 전용 SSH 키로는 서버의 [deploy.sh](infra/ec2/deploy.sh)만 실행할 수 있고, `main`에 있는 커밋만 배포됩니다.
+- 새 서버는 [setup.sh](infra/ec2/setup.sh)가 Docker 설치부터 비밀 값 생성까지 준비합니다.
+- 지금은 서버를 띄우지 않았습니다. 서버를 만들어 배포하는 순서는 [배포 절차](docs/08-deploy.md)에 있습니다.
 
 ## 테스트
 

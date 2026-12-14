@@ -203,3 +203,18 @@
   - Docker Desktop은 포트를 넘길 때 접속 IP가 Docker 게이트웨이 주소로 보인다. Linux 서버에서 실제 사용자 IP가 보이는지는 서버를 띄운 뒤 확인한다.
 - 확인하지 못한 것: 브라우저 화면(앱 안 브라우저가 Caddy의 자체 인증서를 믿지 않아 열리지 않았고, 인증서 신뢰 등록은 하지 않았다. 화면 파일 응답과 API는 확인했다). Refresh Token 쿠키의 Secure 속성, Let's Encrypt 인증서 발급은 서버를 띄운 뒤 확인한다(아키텍처 8.3).
 - 남은 일: Alloy가 256MB 한도의 약 70%를 쓴다. 서버에서 오래 돌렸을 때 늘어나는지 관찰한다.
+
+### 21단계: GitHub Actions CD + EC2 배포 준비 (진행 중)
+
+- 요약: 서버를 만들고 값을 넣으면 바로 배포할 수 있게 준비했다. 실제 EC2 서버는 띄우지 않았다. 설계는 `docs/02-architecture.md` 8.4, 절차는 `docs/08-deploy.md`다.
+  - CD Workflow: CI가 성공한 `main` 커밋의 앱·Caddy 이미지를 빌드해 GHCR에 올린다(태그: 커밋 번호, `latest`). 서버 배포 작업은 저장소 변수 `DEPLOY_ENABLED`가 `true`일 때만 실행한다.
+  - `setup.sh`: 새 Ubuntu 24.04 서버에 Docker, swap 2GB, 저장소, 무작위 비밀 값을 채운 `.env`를 준비한다. 다시 실행해도 `.env`를 덮어쓰지 않는다.
+  - `deploy.sh`: `main`에 있는 커밋 번호만 받아 이미지를 받고 실행한 뒤 healthy를 확인한다. 되돌릴 때도 이전 커밋 번호로 똑같이 실행한다.
+  - 배포 전용 SSH 키는 `deploy.sh`만 실행할 수 있게 제한한다. GitHub Actions 서버의 IP가 매번 바뀌어 자동 배포를 켜면 22번 포트를 모든 IP에 열어야 하기 때문이다. 22번을 내 IP에만 열고 PC에서 수동 배포하는 방법도 절차에 넣었다.
+- 주요 변경 파일: `.github/workflows/cd.yml`, `infra/ec2/{setup,deploy}.sh`, `infra/docker-compose.yml`(이미지 이름), `.gitattributes`, `docs/{02-architecture,04-structure,08-deploy}.md`, `README.md`
+- 테스트 결과: shellcheck, actionlint 통과. Backend·Frontend 코드는 바꾸지 않았다.
+  - `setup.sh`: 깨끗한 Ubuntu 24.04 컨테이너에서 두 번 실행해 성공(swap 생성은 컨테이너에 이미 swap이 있어 건너뛰었다).
+  - `deploy.sh`: Docker 안에 띄운 Docker와 SSH 서버, 임시 이미지 저장소로 EC2를 흉내 내어 확인했다. 첫 배포 77초, 새 버전 84초(바뀐 Prometheus 설정 반영), 되돌리기 70초, DB 유지. 이미지가 없는 커밋은 실패하고 실행 중인 서비스는 그대로였다. 앱이 healthy가 되지 않으면 실패로 끝난다.
+  - 배포 전용 키로 셸 명령, 명령 끼워넣기, `main`에 없는 커밋은 모두 거절됐고, 서버 공개 키가 다르면 접속하지 않았다. 동시 배포도 막힌다.
+  - 절차 문서의 DB 백업·복원, 요청 제한 IP 확인 명령을 실행해 확인했다.
+- 남은 일: `main`에 푸시한 뒤 CD가 실제로 이미지를 올리고 배포 작업을 건너뛰는지 확인한다. 자동 DB 백업은 없다(수동 명령만 문서에 있다).

@@ -1,5 +1,6 @@
 # 운영 구성: 서버 1대에서 전체를 띄운다. (docs/02-architecture.md 8장)
 # 실행(저장소 루트에서): docker compose -f infra/docker-compose.yml --env-file .env up -d --build
+# 서버(EC2)에서는 빌드하지 않고 infra/ec2/deploy.sh가 GitHub Actions에서 만든 이미지를 받아 실행한다. (8.4)
 # 비밀 값은 .env에 넣는다(.env.example 참고). 필수 값이 빠지면 Compose가 시작하지 않고 어떤 값인지 알려 준다.
 name: api-monitor
 
@@ -13,6 +14,8 @@ x-logging: &logging
 services:
   # HTTPS와 화면, API 전달. 외부에 여는 포트는 이 서비스의 80, 443뿐이다.
   caddy:
+    # PC에서는 직접 빌드해 local 태그를 붙이고, 서버에서는 배포할 커밋 번호(IMAGE_TAG)의 이미지를 받는다.
+    image: ghcr.io/chanjin629/api-monitor-caddy:${IMAGE_TAG:-local}
     build:
       context: ..
       dockerfile: infra/caddy/Dockerfile
@@ -38,6 +41,7 @@ services:
     logging: *logging
 
   app:
+    image: ghcr.io/chanjin629/api-monitor-app:${IMAGE_TAG:-local}
     build:
       context: ..
       dockerfile: backend/Dockerfile
