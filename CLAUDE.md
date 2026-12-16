@@ -15,7 +15,6 @@
 | Backend | Kotlin (JVM 21), Spring Boot 4.1, Gradle (Kotlin DSL, `kotlin-spring`·`kotlin-jpa` 플러그인), Spring Security, Spring Security OAuth2 Client, jjwt, Spring Data JPA, Spring Validation, WebClient, kotlinx-coroutines, Spring Scheduler |
 | Frontend | React, TypeScript, Vite, React Router, TanStack Query, Recharts, Tailwind CSS |
 | DB / Cache | MariaDB, Flyway, Redis (17단계부터) |
-| 비동기 | Kafka (배포 후 18단계에서 Worker 분리 학습·포트폴리오 목적으로 도입) |
 | 관측성 | Actuator, Micrometer, Prometheus, Grafana, Grafana Alloy, Loki |
 | 테스트 | JUnit 5, MockK, Testcontainers, WireMock, Vitest (Frontend), k6 (부하 테스트) |
 | 배포 | Docker, Docker Compose, GitHub Actions, Caddy (HTTPS·리버스 프록시) |
@@ -60,7 +59,7 @@ Testcontainers 테스트는 Docker가 실행 중이어야 한다.
 - 검사 로직(`check`)은 회원·모니터 관리 로직과 분리한다. 검사 실행은 인터페이스 뒤에 두어, 나중에 별도 Worker 프로세스나 Kafka 컨슈머로 옮겨도 호출부가 바뀌지 않게 한다.
 - 스케줄링은 모니터마다 `@Scheduled`를 만들지 않는다. 짧은 주기의 디스패처 하나가 `next_check_at`이 지난 모니터를 조회해 검사를 실행한다.
 - 고객 API 검사 이력은 MariaDB에 저장한다. Prometheus에는 우리 SaaS 서버 자체의 메트릭만 넣는다. 둘을 섞지 않는다.
-- Redis와 Kafka는 도입 단계 전에는 쓰지 않는다. 도입할 때는 어떤 문제를 해결하는지 먼저 설명한다.
+- Redis는 요청 제한에만 쓴다. Kafka는 도입하지 않기로 했다(2026-12-15, `docs/PROGRESS.md` 결정 기록). 새로 쓰려면 어떤 문제를 해결하는지 먼저 설명하고 승인을 받는다.
 - JPA 엔티티는 `data class`로 만들지 않는다.
 - 코루틴은 검사 실행부(`check`)에만 쓴다. 코루틴 안에서 JPA 트랜잭션을 직접 다루지 않고, DB 저장은 별도 계층으로 분리한다.
 
